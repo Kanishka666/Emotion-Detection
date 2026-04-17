@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Emotion Detector</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet"/>
+
+  <style>
+    /* ── CSS Variables ─────────────────────────────────────────── */
+    :root {
+      --bg:         #0a0a0f;
+      --surface:    #111118;
+      --border:     #1e1e2e;
+      --text:       #e8e8f0;
+      --muted:      #5a5a7a;
+      --accent:     #c8ff57;
+
+      /* Emotion colours */
+      --joy:        #ffd166;
+      --sadness:    #74b0ff;
+      --anger:      #ff6b6b;
+      --fear:       #c77dff;
+      --surprise:   #06d6a0;
+      --neutral:    #8d99ae;
+    }
+
+    /* ── Reset ─────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    /* ── Body ──────────────────────────────────────────────────── */
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'DM Mono', monospace;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 48px 20px 80px;
+      overflow-x: hidden;
+    }
+
+    /* Subtle grid background */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(var(--border) 1px, transparent 1px),
+        linear-gradient(90deg, var(--border) 1px, transparent 1px);
+      background-size: 48px 48px;
+      opacity: 0.4;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ── Layout wrapper ────────────────────────────────────────── */
+    .wrapper {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 720px;
+      display: flex;
+      flex-direction: column;
+      gap: 32px;
+      animation: fadeUp 0.6s ease both;
+    }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(24px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ── Header ────────────────────────────────────────────────── */
+    header {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .tag {
+      font-size: 11px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    h1 {
+      font-family: 'Syne', sans-serif;
+      font-size: clamp(2rem, 6vw, 3.2rem);
+      font-weight: 800;
+      line-height: 1.05;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    h1 span {
+      color: var(--accent);
+    }
+
+    .subtitle {
+      font-size: 13px;
+      color: var(--muted);
+      max-width: 480px;
+      line-height: 1.7;
+    }
+
+    /* ── Input Card ────────────────────────────────────────────── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .card label {
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 120px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text);
+      font-family: 'DM Mono', monospace;
+      font-size: 14px;
+      line-height: 1.7;
+      padding: 14px 16px;
+      resize: vertical;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    textarea::placeholder { color: var(--muted); }
+
+    textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(200, 255, 87, 0.08);
+    }
+
+    /* ── Button ────────────────────────────────────────────────── */
+    .btn {
+      align-self: flex-start;
+      background: var(--accent);
+      color: #0a0a0f;
+      border: none;
+      border-radius: 8px;
+      font-family: 'Syne', sans-serif;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      padding: 12px 28px;
+      cursor: pointer;
+      transition: transform 0.15s, opacity 0.15s, box-shadow 0.15s;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .btn:hover   { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(200,255,87,0.25); }
+    .btn:active  { transform: translateY(0); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; box-shadow: none; }
+
+    /* spinner inside button */
+    .btn .spinner {
+      display: none;
+      width: 14px; height: 14px;
+      border: 2px solid rgba(0,0,0,0.3);
+      border-top-color: #000;
+      border-radius: 50%;
+      animation: spin 0.6s linear infinite;
+      vertical-align: middle;
+      margin-right: 8px;
+    }
+
+    .btn.loading .spinner { display: inline-block; }
+    .btn.loading .btn-text { display: none; }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Error message ─────────────────────────────────────────── */
+    #error-msg {
+      display: none;
+      background: rgba(255, 107, 107, 0.08);
+      border: 1px solid rgba(255, 107, 107, 0.3);
+      border-radius: 8px;
+      padding: 12px 16px;
+      font-size: 13px;
+      color: #ff6b6b;
+    }
+
+    /* ── Result Section ────────────────────────────────────────── */
+    #result-section {
+      display: none;
+      flex-direction: column;
+      gap: 20px;
+      animation: fadeUp 0.4s ease both;
+    }
+
+    /* ── Emotion Hero Block ────────────────────────────────────── */
+    .emotion-hero {
+      border-radius: 16px;
+      padding: 32px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      border: 1px solid transparent;
+      transition: background 0.5s, border-color 0.5s;
+    }
+
+    .emotion-hero .left { display: flex; flex-direction: column; gap: 6px; }
+
+    .emotion-hero .label {
+      font-size: 11px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      opacity: 0.65;
+      font-weight: 400;
+    }
+
+    .emotion-hero .emotion-name {
+      font-family: 'Syne', sans-serif;
+      font-size: clamp(2rem, 7vw, 3.4rem);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1;
+    }
+
+    .emotion-hero .confidence {
+      font-size: 13px;
+      opacity: 0.7;
+      margin-top: 4px;
+    }
+
+    .emotion-hero .emoji {
+      font-size: clamp(3rem, 10vw, 5rem);
+      line-height: 1;
+      animation: pulse 2.5s ease-in-out infinite;
+      flex-shrink: 0;
+    }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); }
+      50%       { transform: scale(1.08); }
+    }
+
+    /* ── Breakdown Grid ────────────────────────────────────────── */
+    .breakdown-title {
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .bars-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .bar-row {
+      display: grid;
+      grid-template-columns: 90px 1fr 52px;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .bar-row .emo-label {
+      font-size: 12px;
+      text-transform: capitalize;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .bar-row .emo-label .dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .bar-track {
+      background: var(--border);
+      border-radius: 99px;
+      height: 7px;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: 99px;
+      width: 0%;
+      transition: width 0.8s cubic-bezier(0.16,1,0.3,1);
+    }
+
+    .bar-row .pct {
+      font-size: 12px;
+      color: var(--muted);
+      text-align: right;
+    }
+
+    /* ── Emotion theme maps ────────────────────────────────────── */
+    /* Applied dynamically via JS */
+    .theme-joy      { background: rgba(255,209,102,0.07); border-color: rgba(255,209,102,0.25); }
+    .theme-sadness  { background: rgba(116,176,255,0.07); border-color: rgba(116,176,255,0.25); }
+    .theme-anger    { background: rgba(255,107,107,0.07); border-color: rgba(255,107,107,0.25); }
+    .theme-fear     { background: rgba(199,125,255,0.07); border-color: rgba(199,125,255,0.25); }
+    .theme-surprise { background: rgba(6,214,160,0.07);  border-color: rgba(6,214,160,0.25);  }
+    .theme-neutral  { background: rgba(141,153,174,0.07); border-color: rgba(141,153,174,0.25); }
+
+    /* ── Footer ────────────────────────────────────────────────── */
+    footer {
+      font-size: 11px;
+      color: var(--muted);
+      text-align: center;
+      letter-spacing: 0.06em;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="wrapper">
+
+    <!-- Header -->
+    <header>
+      <p class="tag">ML · NLP · Text Analysis</p>
+      <h1>Detect the <span>emotion</span><br>in any text.</h1>
+      <p class="subtitle">
+        Type a sentence and the model will classify it into one of six emotions —
+        joy, sadness, anger, fear, surprise, or neutral.
+      </p>
+    </header>
+
+    <!-- Input Card -->
+    <div class="card">
+      <label for="text-input">Your text</label>
+      <textarea
+        id="text-input"
+        placeholder="e.g. I can't believe how amazing today was..."
+        spellcheck="false"
+      ></textarea>
+      <button class="btn" id="analyze-btn" onclick="analyze()">
+        <span class="spinner"></span>
+        <span class="btn-text">Analyse →</span>
+      </button>
+    </div>
+
+    <!-- Error -->
+    <div id="error-msg"></div>
+
+    <!-- Result -->
+    <div id="result-section">
+
+      <div class="emotion-hero" id="emotion-hero">
+        <div class="left">
+          <span class="label">Detected emotion</span>
+          <span class="emotion-name" id="emotion-name">—</span>
+          <span class="confidence" id="confidence-text">—</span>
+        </div>
+        <span class="emoji" id="emotion-emoji">🤔</span>
+      </div>
+
+      <p class="breakdown-title">Probability breakdown</p>
+
+      <div class="bars-grid" id="bars-grid"></div>
+
+    </div>
+
+    <footer>TF-IDF + Logistic Regression &nbsp;·&nbsp; 6-class emotion classifier</footer>
+
+  </div>
+
+  <!-- ── JavaScript ─────────────────────────────────────────────────────── -->
+  <script>
+
+    // ── Emotion metadata ────────────────────────────────────────────────────
+    // Each emotion gets a colour, emoji, and CSS theme class
+    const EMOTIONS = {
+      joy:      { color: '#ffd166', emoji: '😄', theme: 'theme-joy'      },
+      sadness:  { color: '#74b0ff', emoji: '😢', theme: 'theme-sadness'  },
+      anger:    { color: '#ff6b6b', emoji: '😠', theme: 'theme-anger'    },
+      fear:     { color: '#c77dff', emoji: '😨', theme: 'theme-fear'     },
+      surprise: { color: '#06d6a0', emoji: '😲', theme: 'theme-surprise' },
+      neutral:  { color: '#8d99ae', emoji: '😐', theme: 'theme-neutral'  },
+    };
+
+    // ── Helper: show / hide error ────────────────────────────────────────────
+    function showError(msg) {
+      const el = document.getElementById('error-msg');
+      el.textContent = msg;
+      el.style.display = 'block';
+    }
+
+    function clearError() {
+      const el = document.getElementById('error-msg');
+      el.style.display = 'none';
+    }
+
+    // ── Helper: set button loading state ────────────────────────────────────
+    function setLoading(on) {
+      const btn = document.getElementById('analyze-btn');
+      btn.disabled = on;
+      btn.classList.toggle('loading', on);
+    }
+
+    // ── Main: send text to Flask and render result ───────────────────────────
+    async function analyze() {
+      const text = document.getElementById('text-input').value.trim();
+
+      // Client-side validation
+      if (!text) {
+        showError('Please enter some text before analysing.');
+        return;
+      }
+
+      clearError();
+      setLoading(true);
+      document.getElementById('result-section').style.display = 'none';
+
+      try {
+        // ── Fetch call to Flask backend ──────────────────────────────────────
+        // Since Flask serves this HTML, we can use a relative URL — no CORS needed!
+        const response = await fetch('/predict', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text })          // send { "text": "..." }
+        });
+
+        const data = await response.json();
+
+        // Handle server-side errors
+        if (!response.ok || data.error) {
+          showError(data.error || 'Something went wrong. Is the model loaded?');
+          return;
+        }
+
+        // ── Render the result ─────────────────────────────────────────────────
+        renderResult(data);
+
+      } catch (err) {
+        // Network error (e.g. Flask server not running)
+        showError('Could not reach the server. Make sure Flask is running on port 5000.');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    // ── Render result ────────────────────────────────────────────────────────
+    function renderResult(data) {
+      const emotion   = data.prediction;           // e.g. "joy"
+      const conf      = data.confidence;           // e.g. 87.34
+      const probs     = data.probabilities;        // { joy: 87.34, sadness: 3.2, ... }
+      const meta      = EMOTIONS[emotion] || { color: '#8d99ae', emoji: '🤔', theme: 'theme-neutral' };
+
+      // ── Hero block ─────────────────────────────────────────────────────────
+      const hero = document.getElementById('emotion-hero');
+      hero.className = `emotion-hero ${meta.theme}`;   // apply colour theme
+
+      const nameEl = document.getElementById('emotion-name');
+      nameEl.textContent = emotion.charAt(0).toUpperCase() + emotion.slice(1);
+      nameEl.style.color = meta.color;
+
+      document.getElementById('confidence-text').textContent = `${conf}% confidence`;
+      document.getElementById('emotion-emoji').textContent   = meta.emoji;
+
+      // ── Probability bars ────────────────────────────────────────────────────
+      const grid = document.getElementById('bars-grid');
+      grid.innerHTML = '';   // clear old bars
+
+      // Sort emotions by probability (highest first)
+      const sorted = Object.entries(probs).sort((a, b) => b[1] - a[1]);
+
+      sorted.forEach(([emo, pct]) => {
+        const emoMeta = EMOTIONS[emo] || { color: '#8d99ae' };
+
+        const row = document.createElement('div');
+        row.className = 'bar-row';
+        row.innerHTML = `
+          <div class="emo-label">
+            <span class="dot" style="background:${emoMeta.color}"></span>
+            ${emo}
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" data-pct="${pct}" style="background:${emoMeta.color}"></div>
+          </div>
+          <span class="pct">${pct}%</span>
+        `;
+        grid.appendChild(row);
+      });
+
+      // Show section first, then animate bars (so width transition fires)
+      const section = document.getElementById('result-section');
+      section.style.display = 'flex';
+
+      // Small delay so the CSS transition actually plays
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          document.querySelectorAll('.bar-fill').forEach(bar => {
+            bar.style.width = bar.dataset.pct + '%';
+          });
+        });
+      });
+    }
+
+    // ── Allow Enter key (Shift+Enter = new line, Enter = analyse) ───────────
+    document.getElementById('text-input').addEventListener('keydown', function(e) {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        analyze();
+      }
+    });
+
+  </script>
+</body>
+</html>
